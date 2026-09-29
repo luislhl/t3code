@@ -79,6 +79,17 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 
 Quoted text and comments count toward the message length limit and are preserved across copy/paste and [stashed prompts](#prompt-stash).
 
+## Pin messages
+
+On web and desktop, hover a message and select the pin button beside **Copy
+message** to pin it. Once a thread has pins, a pin button with their count
+appears in the top left of the thread. Choose a pinned message there to jump to
+it, or remove it with its close button.
+
+Pins are saved in this browser or desktop app only. They do not sync to other
+devices. In a long thread, a pin to a message that is not loaded yet is shown
+dimmed; scroll up to load earlier messages, then jump to it.
+
 ## Recall a sent prompt
 
 On web and desktop, press `ArrowUp` in an empty composer to recall earlier prompts in the thread. Older prompts load as you reach them. Press `ArrowDown` to move forward. Recall restores prompt text along with thread and machine mentions. Editing a recalled prompt turns it into a normal draft.
