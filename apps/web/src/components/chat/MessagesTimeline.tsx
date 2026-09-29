@@ -125,6 +125,7 @@ import { TimelineSystemDivider } from "./TimelineSystemDivider";
 
 import { forwardWheelToTimeline } from "./timelineMinimapWheel";
 import { TimelineMinimap } from "./TimelineMinimap";
+import { PinnedMessages } from "./PinnedMessages";
 import {
   type TimelineRowSharedState,
   type TimelineRowActivityState,
@@ -1809,6 +1810,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
                   viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
                 });
               }}
+            />
+            <PinnedMessages
+              threadKey={routeThreadKey}
+              rows={rows}
+              hasEarlierMessages={historyControls?.hasMoreHistory === true}
+              listRef={listRef}
+              onNavigate={navigateTimeline}
             />
           </TooltipScrollDismissArea>
         </TimelineRowActivityCtx>
