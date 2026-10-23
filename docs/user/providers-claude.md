@@ -62,3 +62,8 @@ Create a separate Claude instance with its own config directory (e.g. `~/.claude
 | `ANTHROPIC_API_KEY`    | Explicitly empty                         |
 
 Add unlisted OpenRouter models via **Add custom model** in the instance settings. See the [OpenRouter Claude Code guide](https://openrouter.ai/docs/cookbook/coding-agents/claude-code-integration) or [Claude Code Router](https://github.com/musistudio/claude-code-router) for local router setup.
+
+## Idle compaction minimum
+
+**Idle compaction minimum** in a Claude instance's settings changes the
+200,000-token threshold of idle compaction, from 1,000 to 1,000,000 tokens.
