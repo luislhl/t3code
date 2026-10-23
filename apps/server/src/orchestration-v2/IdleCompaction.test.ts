@@ -335,6 +335,13 @@ describe("idleCompactionWindow", () => {
     };
     expect(idleCompactionWindow(sideChat, NOW_MS)).toBeNull();
   });
+
+  it("compacts smaller contexts when the instance lowers the threshold", () => {
+    const small = records({ cacheExpiresInMs: 60 * MINUTE_MS, usedTokens: 150_000 });
+    expect(idleCompactionWindow(small, NOW_MS)).toBeNull();
+    expect(idleCompactionWindow(small, NOW_MS, 100_000)).toMatchObject({ runId });
+    expect(idleCompactionWindow(small, NOW_MS, 150_001)).toBeNull();
+  });
 });
 
 describe("IdleCompactionService", () => {
@@ -752,6 +759,65 @@ describe("IdleCompactionService", () => {
       // Dispatching now spends the run's one idempotent command id while dispatch still treats
       // the run as busy, so the compaction never starts once the checkpoint lands.
       expect(dispatches).toBe(0);
+    }),
+  );
+
+  // Dispatch rechecks eligibility, so it must apply the instance's threshold as the service does.
+  it.effect.each([
+    { idleCompactMinTokens: "100000", runs: 2 },
+    { idleCompactMinTokens: "", runs: 1 },
+  ])("dispatches a 150k compaction with minimum '$idleCompactMinTokens'", (test) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const settings = {
+        idleCompaction: "beforeCacheExpires",
+        providerInstances: {
+          [instanceId]: {
+            driver: ProviderDriverKind.make("claudeAgent"),
+            config: { idleCompactMinTokens: test.idleCompactMinTokens },
+          },
+        },
+      } as const;
+      const adapter = {
+        instanceId,
+        driver: ProviderDriverKind.make("claudeAgent"),
+        getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+        planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+        openSession: () => Effect.die("no provider session expected"),
+      } as unknown as Parameters<typeof ProviderAdapterRegistry.layerFromAdapters>[0][number];
+      const runtimeLayer = Layer.mergeAll(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "idle-compaction-minimum" },
+          ProviderAdapterRegistry.layerFromAdapters([adapter]),
+          { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false, settings },
+        ),
+        ServerSettings.layerTest(settings),
+      );
+      yield* Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        yield* sink.write({
+          events: seedEventsFromRecords(
+            records({ cacheExpiresInMs: 2 * MINUTE_MS, usedTokens: 150_000 }),
+            "minimum",
+          ),
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`server:idle-compact:${threadId}:${runId}`),
+          messageId: MessageId.make(`idle-compact:${threadId}:${runId}`),
+          threadId,
+          text: IDLE_COMPACTION_TEXT,
+          attachments: [],
+          createdBy: "agent",
+          creationSource: "server",
+          idleCompaction: "beforeCacheExpires",
+          dispatchMode: { type: "start_immediately" },
+        });
+        const after = yield* projections.getThreadProjection(threadId);
+        expect(after.runs).toHaveLength(test.runs);
+      }).pipe(Effect.provide(runtimeLayer));
     }),
   );
 

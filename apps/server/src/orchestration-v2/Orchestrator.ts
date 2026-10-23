@@ -17,7 +17,12 @@ import {
   runRanAfter,
   usageLimitBlockedRun,
 } from "@t3tools/shared/orchestrationV2ThreadError";
-import { isListedThreadLineage, sameThreadGroup, threadIssueKeysEqual } from "@t3tools/contracts";
+import {
+  isListedThreadLineage,
+  resolveIdleCompactMinTokens,
+  sameThreadGroup,
+  threadIssueKeysEqual,
+} from "@t3tools/contracts";
 import { canonicalizeGitCafePullRequestUrl } from "@t3tools/source-control-definitions/registry";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import {
@@ -8515,7 +8520,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // undone; a run or a delegated result that landed since makes the thread busy.
     if (
       command.idleCompaction === "beforeCacheExpires" &&
-      (idleCompactionWindow(projection, DateTime.toEpochMillis(yield* DateTime.now)) === null ||
+      (idleCompactionWindow(
+        projection,
+        DateTime.toEpochMillis(yield* DateTime.now),
+        resolveIdleCompactMinTokens(
+          yield* serverSettings.getSettings.pipe(Effect.orDie),
+          projection.thread.providerInstanceId,
+        ),
+      ) === null ||
         projection.runs.some(
           (run) =>
             run.status === "queued" ||

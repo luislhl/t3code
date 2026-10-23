@@ -3,6 +3,7 @@ import {
   IDLE_COMPACTION_TEXT,
   MessageId,
   resolveIdleCompaction,
+  resolveIdleCompactMinTokens,
   resolveProjectProviderInstanceEnabled,
   scheduledTaskThreadMode,
   type RunId,
@@ -134,7 +135,11 @@ export const make = Effect.gen(function* () {
           continue;
         }
         const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-        const window = idleCompactionWindow(records, nowMs);
+        const window = idleCompactionWindow(
+          records,
+          nowMs,
+          resolveIdleCompactMinTokens(current, records.thread.providerInstanceId),
+        );
         if (window?.runId !== run.id) return;
         // The next scheduled run would miss the cache, so compact while it is warm.
         const compactNow = nextRunMs !== null && nextRunMs > window.endMs;
