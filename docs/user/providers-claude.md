@@ -67,3 +67,5 @@ Add unlisted OpenRouter models via **Add custom model** in the instance settings
 
 **Idle compaction minimum** in a Claude instance's settings changes the
 200,000-token threshold of idle compaction, from 1,000 to 1,000,000 tokens.
+**Before the cache expires (beta)** also compacts snoozed threads, and they stay
+snoozed.
