@@ -336,6 +336,12 @@ describe("idleCompactionWindow", () => {
     expect(idleCompactionWindow(sideChat, NOW_MS)).toBeNull();
   });
 
+  it("compacts snoozed threads, which the user means to come back to", () => {
+    const snoozed = records({ cacheExpiresInMs: 60 * MINUTE_MS });
+    snoozed.thread = { ...snoozed.thread, snoozedUntil: at(3 * 60 * MINUTE_MS), snoozedAt: at() };
+    expect(idleCompactionWindow(snoozed, NOW_MS)).toMatchObject({ runId });
+  });
+
   it("compacts smaller contexts when the instance lowers the threshold", () => {
     const small = records({ cacheExpiresInMs: 60 * MINUTE_MS, usedTokens: 150_000 });
     expect(idleCompactionWindow(small, NOW_MS)).toBeNull();
@@ -822,61 +828,64 @@ describe("IdleCompactionService", () => {
   );
 
   // The service checks eligibility from a snapshot, then dispatches; a Snooze or Settle that
-  // commits in between must not be undone by the stale /compact.
+  // commits in between must not be undone by the /compact. A snoozed thread still compacts.
   it.effect.each([
     {
       label: "snoozed",
       command: { type: "thread.snooze", snoozedUntil: DateTime.formatIso(at(60 * MINUTE_MS)) },
+      runs: 2,
     },
-    { label: "settled", command: { type: "thread.settle" } },
-  ] as const)("drops an idle compaction that reaches a thread the user $label", (test) =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(NOW_MS);
-      const settings = { idleCompaction: "beforeCacheExpires" } as const;
-      const adapter = {
-        instanceId,
-        driver: ProviderDriverKind.make("claudeAgent"),
-        getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
-        planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
-        openSession: () => Effect.die("no provider session expected"),
-      } as unknown as Parameters<typeof ProviderAdapterRegistry.layerFromAdapters>[0][number];
-      const runtimeLayer = Layer.mergeAll(
-        ProviderReplayHarness.layerWithRegistry(
-          { name: "idle-compaction-stale" },
-          ProviderAdapterRegistry.layerFromAdapters([adapter]),
-          { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false, settings },
-        ),
-        ServerSettings.layerTest(settings),
-      );
-      yield* Effect.gen(function* () {
-        const sink = yield* EventSink.EventSinkV2;
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const projections = yield* ProjectionStore.ProjectionStoreV2;
-        yield* sink.write({
-          events: seedEventsFromRecords(records({ cacheExpiresInMs: 2 * MINUTE_MS }), "stale"),
-        });
-        yield* orchestrator.dispatch({
-          ...test.command,
-          threadId,
-          commandId: CommandId.make("user-action"),
-        });
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make(`server:idle-compact:${threadId}:${runId}`),
-          messageId: MessageId.make(`idle-compact:${threadId}:${runId}`),
-          threadId,
-          text: IDLE_COMPACTION_TEXT,
-          attachments: [],
-          createdBy: "agent",
-          creationSource: "server",
-          idleCompaction: "beforeCacheExpires",
-          dispatchMode: { type: "start_immediately" },
-        });
-        const after = yield* projections.getThreadProjection(threadId);
-        expect(after.runs.map((run) => run.id)).toEqual([runId]);
-        if (test.label === "snoozed") expect(after.thread.snoozedUntil).not.toBeNull();
-        else expect(after.thread.settledOverride).toBe("settled");
-      }).pipe(Effect.provide(runtimeLayer));
-    }),
+    { label: "settled", command: { type: "thread.settle" }, runs: 1 },
+  ] as const)(
+    "keeps a thread the user $label that way when an idle compaction reaches it",
+    (test) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        const settings = { idleCompaction: "beforeCacheExpires" } as const;
+        const adapter = {
+          instanceId,
+          driver: ProviderDriverKind.make("claudeAgent"),
+          getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+          planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+          openSession: () => Effect.die("no provider session expected"),
+        } as unknown as Parameters<typeof ProviderAdapterRegistry.layerFromAdapters>[0][number];
+        const runtimeLayer = Layer.mergeAll(
+          ProviderReplayHarness.layerWithRegistry(
+            { name: "idle-compaction-stale" },
+            ProviderAdapterRegistry.layerFromAdapters([adapter]),
+            { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false, settings },
+          ),
+          ServerSettings.layerTest(settings),
+        );
+        yield* Effect.gen(function* () {
+          const sink = yield* EventSink.EventSinkV2;
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projections = yield* ProjectionStore.ProjectionStoreV2;
+          yield* sink.write({
+            events: seedEventsFromRecords(records({ cacheExpiresInMs: 2 * MINUTE_MS }), "stale"),
+          });
+          yield* orchestrator.dispatch({
+            ...test.command,
+            threadId,
+            commandId: CommandId.make("user-action"),
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`server:idle-compact:${threadId}:${runId}`),
+            messageId: MessageId.make(`idle-compact:${threadId}:${runId}`),
+            threadId,
+            text: IDLE_COMPACTION_TEXT,
+            attachments: [],
+            createdBy: "agent",
+            creationSource: "server",
+            idleCompaction: "beforeCacheExpires",
+            dispatchMode: { type: "start_immediately" },
+          });
+          const after = yield* projections.getThreadProjection(threadId);
+          expect(after.runs).toHaveLength(test.runs);
+          if (test.label === "snoozed") expect(after.thread.snoozedUntil).not.toBeNull();
+          else expect(after.thread.settledOverride).toBe("settled");
+        }).pipe(Effect.provide(runtimeLayer));
+      }),
   );
 });
