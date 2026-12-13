@@ -138,7 +138,7 @@ git rebase --onto v0.0.43 v0.0.42
 vp install
 # Run the typecheck and changed tests of each patched package, the same
 # checks as the workflow. For example:
-(cd apps/server && vp run typecheck && vp test run src/orchestration-v2/IdleCompaction.test.ts)
+(cd apps/server && ../../node_modules/.bin/effect-tsgo tsrs --noEmit && vp test run src/orchestration-v2/IdleCompaction.test.ts)
 
 git push --force-with-lease fork fork/patches
 gh workflow run fork-sync.yml -R luislhl/t3code --ref fork/ci

@@ -134,7 +134,9 @@ jobs:
           vp install "${filters[@]}"
           for package in "${!packages[@]}"; do
             echo "::group::$package"
-            (cd "$package" && vp run typecheck)
+            # Upstream dropped the per-package typecheck task in v0.1.16; this is the
+            # command it ran. `vp run check` would also lint the patches.
+            (cd "$package" && "$GITHUB_WORKSPACE/node_modules/.bin/effect-tsgo" tsrs --noEmit)
             tests=()
             for file in "${files[@]}"; do
               if [[ "$file" == "$package/"* && "$file" =~ \.test\.tsx?$ && -f "$file" ]]; then
